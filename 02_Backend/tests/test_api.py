@@ -100,6 +100,7 @@ def test_cricket_nrr_and_tie(c):
 
 
 def test_ai_fallbacks(c):
+    config.AI_SERVICE_URL = "http://127.0.0.1:9"  # nothing listens here
     org, ply, tid = _setup(c, "football")
     r = c.post("/api/ai/chat", json={"tournament_id": tid, "question": "who leads?"}, headers=ply)
     assert r.status_code == 200 and r.json()["llm_used"] is False
@@ -146,3 +147,17 @@ def test_warehouse_football_etl():
                         "date": ["2020-05-01", "2020-05-01", "2021-05-01"], "competition": ["L"] * 3})
     out = pandas_etl.clean(raw, "football")
     assert len(out) == 2 and out.winner.tolist()[0] == "X" and pd.isna(out.winner.tolist()[1])
+
+
+def test_ml_proxy_guards(c, monkeypatch):
+    from app.routers import ml
+    ply = reg(c, "ply")
+    def fake(path, payload):
+        if path.endswith("cricket-winner"):
+            return {"predicted_winner": "Cayman Islands"}
+        raise ml.HTTPException(422, "Unknown cricket team.")
+    monkeypatch.setattr(ml, "call_ai", fake)
+    r = c.post("/api/ml/predict-match", headers=ply, json={"sport": "cricket", "team_a": "India", "team_b": "Australia"})
+    j = r.json()
+    assert r.status_code == 200 and j["predicted_winner"] is None and j["expected_first_innings_runs"] is None
+    assert "Cayman Islands" in j["note"]

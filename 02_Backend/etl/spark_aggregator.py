@@ -9,7 +9,7 @@ Cricket venue win-bias comes from match_info.csv.
     python -m etl.spark_aggregator cricket-balls path/to/ball_by_ball_ipl.csv
     python -m etl.spark_aggregator cricket-venues path/to/match_info.csv
     python -m etl.spark_aggregator football path/to/games.parquet
-Outputs: data/processed/spark_<job>/ (CSV with header) and a table printed to the terminal.
+Outputs: data/processed/spark_<job>.csv and a table printed to the terminal.
 """
 import argparse
 import os
@@ -23,9 +23,13 @@ def session():
 
 
 def _save(df, job, out_dir):
-    path = os.path.join(out_dir, f"spark_{job}")
-    df.coalesce(1).write.mode("overwrite").option("header", True).csv(path)
-    print(f"\nrows in output: {df.count():,}  -> {path}")
+    # Outputs are small aggregates, so collect and write with pandas. This avoids Spark's
+    # Hadoop file writer, which needs winutils on Windows.
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"spark_{job}.csv")
+    pdf = df.toPandas()
+    pdf.to_csv(path, index=False)
+    print(f"\nrows in output: {len(pdf):,}  -> {path}")
 
 
 def cricket_balls(spark, path, out_dir):

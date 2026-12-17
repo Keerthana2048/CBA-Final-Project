@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import PlainTextResponse
 
 from .. import services
 from ..db import clean, get_db, new_id
@@ -22,9 +23,8 @@ NOTICE = "AI-generated from tournament data; ML outputs are probabilistic. Organ
 def _context(tid: str) -> tuple[dict, dict]:
     t = _tournament(tid)
     db = get_db()
-    teams = list(db.teams.find({"tournament_id": tid, "approved": True}))
     done = list(db.matches.find({"tournament_id": tid, "status": "completed"}))
-    table = services.points_table(t["sport"], teams, done)
+    table = services.standings(tid, t["sport"])
     upcoming = [{"date": m["date"], "match": f'{m["team_a"]} vs {m["team_b"]}', "venue": m["venue"]}
                 for m in db.matches.find({"tournament_id": tid, "status": {"$ne": "completed"}}).sort("date", 1).limit(10)]
     recent = [{"match": f'{m["team_a"]} vs {m["team_b"]}', "winner": m["winner"] or "tie/draw"} for m in done[-10:]]
@@ -62,8 +62,10 @@ def match_report(body: ReportIn, user=Depends(require_organizer)):
     text = services.llm_complete(system, f"Match data:\n{json.dumps(facts, default=str)}")
     if text is None:
         text = f'{facts["match"]} on {m["date"]} at {m["venue"]}. Status: {m["status"]}. Winner: {m["winner"] or "n/a"}. (LLM not configured.)'
-    rep = {"_id": new_id(), "tournament_id": t["_id"], "match_id": m["_id"], "name": f'{body.kind}: {facts["match"]}',
-           "type": body.kind, "text": text, "s3_key": None, "created_at": datetime.now(timezone.utc).isoformat()}
+    rid = new_id()
+    s3_uri = services.s3_put_text(f"reports/{t['_id']}/{rid}.txt", text)
+    rep = {"_id": rid, "tournament_id": t["_id"], "match_id": m["_id"], "name": f'{body.kind}: {facts["match"]}',
+           "type": body.kind, "text": text, "s3_key": s3_uri, "created_at": datetime.now(timezone.utc).isoformat()}
     get_db().reports.insert_one(rep)
     return {**clean(rep), "notice": NOTICE}
 
@@ -88,6 +90,14 @@ def briefing(body: BriefingIn, user=Depends(require_organizer)):
 @router.get("/reports")
 def list_reports(user=Depends(current_user)):
     return [clean(r) for r in get_db().reports.find().sort("created_at", -1)]
+
+
+@router.get("/reports/{rid}/download", response_class=PlainTextResponse)
+def download_report(rid: str, user=Depends(current_user)):
+    r = get_db().reports.find_one({"_id": rid})
+    if not r:
+        raise HTTPException(404, "Report not found.")
+    return PlainTextResponse(r["text"], headers={"Content-Disposition": f'attachment; filename="report_{rid}.txt"'})
 
 
 @router.get("/reports/{rid}")

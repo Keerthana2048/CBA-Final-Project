@@ -36,4 +36,8 @@ SQL warehouse (`app/warehouse.py`, SQLite by default, PostgreSQL via `DATABASE_U
   `python -m etl.pandas_etl football path/to/games.parquet --max-rows 200000`
 - PySpark (`pip install -r requirements-etl.txt`, Java required): `python -m etl.spark_aggregator cricket-balls|cricket-venues|football <path>`
 - `docker compose up --build` starts the API (port 8000) and MongoDB; `cloud/lambda_validator.py` is the S3-trigger Lambda.
-- Not verified here: Docker build, PySpark run, Lambda deployment.
+- Points table is computed in MongoDB with `$match -> $group -> $sort` pipelines (`services.standings`); a test checks it against a pure-Python reference.
+- `GET /api/reports/{id}/download` returns a report as text; with `S3_BUCKET` set, reports are also written to S3 (`reports/<tournament>/<id>.txt`).
+- API docs: `python -m scripts.gen_api_docs ../docs/api_documentation.md` regenerates `docs/api_documentation.md` from the code.
+- PySpark verified on the Cricsheet IPL ball-by-ball file (295,732 rows) and `match_info.csv`; the football job is not yet run on real data.
+- Not verified: Docker build, a real MongoDB server (tests use mongomock), a real LLM key (tested with a fake OpenAI-compatible server), Lambda/S3 on AWS.

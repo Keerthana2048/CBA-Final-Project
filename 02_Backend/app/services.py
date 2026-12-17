@@ -6,6 +6,7 @@ import httpx
 from fastapi import HTTPException
 
 from . import config
+from .db import get_db
 
 log = logging.getLogger("sportsphere")
 
@@ -144,4 +145,60 @@ def s3_upload(local_path: str, key: str) -> Optional[str]:
     import boto3
 
     boto3.client("s3", region_name=config.AWS_REGION).upload_file(local_path, config.S3_BUCKET, key)
+    return f"s3://{config.S3_BUCKET}/{key}"
+
+
+# ---------- points table via MongoDB aggregation ($match -> $project/$unwind -> $group -> $sort) ----------
+def _side_pipeline(tid: str, sport: str, me: str, other: str) -> list:
+    """$match -> $group -> $sort for one side (team_a or team_b) of every completed match."""
+    sc = "$scorecard."
+    f, a = (sc + f"{me}.runs", sc + f"{other}.runs") if sport == "cricket" else (sc + f"{me}_goals", sc + f"{other}_goals")
+    g = {"_id": f"${me}_id", "played": {"$sum": 1},
+         "won": {"$sum": {"$cond": [{"$eq": ["$winner_side", me]}, 1, 0]}},
+         "tied": {"$sum": {"$cond": [{"$eq": ["$winner_side", None]}, 1, 0]}},
+         "f": {"$sum": f}, "a": {"$sum": a}}
+    if sport == "cricket":
+        g["fo"], g["ao"] = {"$sum": sc + f"{me}.overs_dec"}, {"$sum": sc + f"{other}.overs_dec"}
+    return [{"$match": {"tournament_id": tid, "status": "completed"}}, {"$group": g}, {"$sort": {"won": -1}}]
+
+
+def standings(tournament_id: str, sport: str) -> list[dict]:
+    """Live points table computed inside MongoDB with aggregation pipelines."""
+    db = get_db()
+    teams = list(db.teams.find({"tournament_id": tournament_id, "approved": True}))
+    agg: dict = {}
+    for me, other in (("team_a", "team_b"), ("team_b", "team_a")):
+        for r in db.matches.aggregate(_side_pipeline(tournament_id, sport, me, other)):
+            tot = agg.setdefault(r["_id"], {})
+            for k, v in r.items():
+                if k != "_id":
+                    tot[k] = tot.get(k, 0) + v
+    win_pts, tie_pts = (2, 1) if sport == "cricket" else (3, 1)
+    out = []
+    for t in teams:
+        r = agg.get(t["_id"], {})
+        played, won, tied = r.get("played", 0), r.get("won", 0), r.get("tied", 0)
+        row = {"team_id": t["_id"], "team": t["name"], "played": played, "won": won,
+               "lost": played - won - tied, "tied": tied, "points": won * win_pts + tied * tie_pts}
+        if sport == "cricket":
+            fo, ao = r.get("fo", 0), r.get("ao", 0)
+            row["nrr"] = round((r.get("f", 0) / fo if fo else 0) - (r.get("a", 0) / ao if ao else 0), 3)
+        else:
+            row["gf"], row["ga"] = r.get("f", 0), r.get("a", 0)
+            row["goal_difference"] = row["gf"] - row["ga"]
+        out.append(row)
+    key = (lambda r: (r["points"], r["nrr"])) if sport == "cricket" else (lambda r: (r["points"], r["goal_difference"], r["gf"]))
+    out.sort(key=key, reverse=True)
+    for i, r in enumerate(out, 1):
+        r["rank"] = i
+    return out
+
+
+def s3_put_text(key: str, text: str) -> Optional[str]:
+    if not config.S3_BUCKET:
+        return None
+    import boto3
+
+    boto3.client("s3", region_name=config.AWS_REGION).put_object(
+        Bucket=config.S3_BUCKET, Key=key, Body=text.encode("utf-8"), ContentType="text/plain; charset=utf-8")
     return f"s3://{config.S3_BUCKET}/{key}"

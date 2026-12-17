@@ -161,3 +161,58 @@ def test_ml_proxy_guards(c, monkeypatch):
     j = r.json()
     assert r.status_code == 200 and j["predicted_winner"] is None and j["expected_first_innings_runs"] is None
     assert "Cayman Islands" in j["note"]
+
+
+def test_mongo_pipeline_matches_python_reference(c):
+    from app import services
+    from app.db import get_db
+    for sport in ("cricket", "football"):
+        org, ply, tid = _setup(c, sport) if sport == "cricket" else (None, None, None)
+        if sport == "football":
+            db.reset_db(); c2 = TestClient(app); org, ply, tid = _setup(c2, "football"); c = c2
+        ms = c.post(f"/api/tournaments/{tid}/fixtures", headers=org).json()
+        for i, m in enumerate(ms[:5]):
+            sc = ({"team_a": {"runs": 150 + i * 7, "wickets": 5, "overs": 19.4}, "team_b": {"runs": 160 - i * 9, "wickets": 8, "overs": 20.0}}
+                  if sport == "cricket" else {"team_a_goals": i % 3, "team_b_goals": (i + 1) % 2})
+            assert c.put(f"/api/matches/{m['id']}", headers=org, json={"status": "completed", "scorecard": sc}).status_code == 200
+        d = get_db()
+        ref = services.points_table(sport, list(d.teams.find({"tournament_id": tid, "approved": True})),
+                                    list(d.matches.find({"tournament_id": tid, "status": "completed"})))
+        got = services.standings(tid, sport)
+        strip = lambda rows: [{k: v for k, v in r.items() if k not in ("gf", "ga")} for r in rows]
+        assert strip(got) == strip(ref), (got, ref)
+
+
+def test_llm_plumbing_with_fake_openai_server(c):
+    """No real key available: verify the request we send is grounded and the reply is returned."""
+    import json, threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["auth"] = self.headers.get("Authorization")
+            seen["path"] = self.path
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            out = json.dumps({"choices": [{"message": {"content": "A leads."}}]}).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+        def log_message(self, *a): pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    old = (config.LLM_BASE_URL, config.LLM_API_KEY)
+    config.LLM_BASE_URL, config.LLM_API_KEY = f"http://127.0.0.1:{srv.server_port}/v1", "test-key"
+    try:
+        org, ply, tid = _setup(c, "football")
+        r = c.post("/api/ai/chat", json={"tournament_id": tid, "question": "who leads?"}, headers=ply)
+        assert r.status_code == 200 and r.json()["answer"] == "A leads." and r.json()["llm_used"] is True
+        assert seen["path"] == "/v1/chat/completions" and seen["auth"] == "Bearer test-key"
+        msgs = seen["body"]["messages"]
+        assert "ONLY the data" in msgs[0]["content"] and "points_table" in msgs[1]["content"]
+        assert "password" not in json.dumps(seen["body"]).lower()
+        # a failing model must surface as 502, not a crash
+        srv.shutdown(); srv.server_close()
+        assert c.post("/api/ai/chat", json={"tournament_id": tid, "question": "x"}, headers=ply).status_code == 502
+    finally:
+        config.LLM_BASE_URL, config.LLM_API_KEY = old

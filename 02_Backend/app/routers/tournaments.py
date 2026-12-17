@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -198,21 +198,17 @@ def update_match(mid: str, body: MatchUpdate, user=Depends(require_organizer)):
 @router.get("/tournaments/{tid}/points-table")
 def points_table(tid: str, user=Depends(current_user)):
     t = _tournament(tid)
-    db = get_db()
-    teams = list(db.teams.find({"tournament_id": tid, "approved": True}))
-    matches = list(db.matches.find({"tournament_id": tid, "status": "completed"}))
     return {"tournament": t["name"], "sport": t["sport"],
             "rules": "2 pts/win, 1 tie; ranked by points then NRR" if t["sport"] == "cricket"
             else "3 pts/win, 1 draw; ranked by points then goal difference",
-            "table": services.points_table(t["sport"], teams, matches)}
+            "table": services.standings(tid, t["sport"])}
 
 
 # ---------------- analytics ----------------
 @router.get("/analytics/team-win-rates", tags=["analytics"])
 def team_win_rates(tournament_id: str, user=Depends(current_user)):
     t = _tournament(tournament_id)
-    rows = services.points_table(t["sport"], list(get_db().teams.find({"tournament_id": tournament_id, "approved": True})),
-                                 list(get_db().matches.find({"tournament_id": tournament_id, "status": "completed"})))
+    rows = services.standings(tournament_id, t["sport"])
     return [{"team": r["team"], "played": r["played"], "won": r["won"],
              "win_rate": round(r["won"] / r["played"], 3) if r["played"] else 0.0} for r in rows]
 

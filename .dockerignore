@@ -1,0 +1,5 @@
+.git
+02_Backend
+docs
+*.pdf
+**/__pycache__

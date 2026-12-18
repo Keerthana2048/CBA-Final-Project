@@ -1,0 +1,30 @@
+# One command for the whole platform:   git lfs pull && docker compose up --build
+# Needs 02_Backend/.env (copy 02_Backend/.env.example and fill in secrets).
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo_data:/data/db]   # not published to the host
+
+  ai:
+    build:
+      context: .
+      dockerfile: 03_AI_ML/Dockerfile
+    restart: unless-stopped
+    # not published to the host: only the backend talks to it
+
+  backend:
+    build: ./02_Backend
+    restart: unless-stopped
+    env_file: 02_Backend/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      DATA_DIR: /app/data
+      AI_SERVICE_URL: http://ai:8002
+    depends_on: [mongo, ai]
+    ports: ["8000:8000"]
+    volumes: [backend_data:/app/data]
+
+volumes:
+  mongo_data:
+  backend_data:

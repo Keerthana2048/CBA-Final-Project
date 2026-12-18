@@ -43,3 +43,19 @@ SQL warehouse (`app/warehouse.py`, SQLite by default, PostgreSQL via `DATABASE_U
 - Real MongoDB: `TEST_MONGO_URI=mongodb://127.0.0.1:27017 pytest` runs the whole suite on a real server (verified on MongoDB 9.0.9, 12 passed).
 - Docker: `docker build` and `docker compose up` verified on Docker 29.10 (backend + mongo healthy, full register -> tournament -> fixtures -> result -> points-table flow, data persisted in Mongo).
 - Not verified: a real LLM key (tested with a fake OpenAI-compatible server), Lambda/S3 on AWS.
+
+## Run everything with one command (backend + MongoDB + ML models)
+
+From the repo root:
+
+```
+git lfs pull                      # once: downloads the real model files (~420 MB)
+copy 02_Backend\.env.example 02_Backend\.env   # then set JWT_SECRET and ORGANIZER_INVITE_CODE
+docker compose up --build
+```
+
+- API: http://localhost:8000 (docs at `/docs`). MongoDB and the AI service are not published to the host.
+- The ML models run in the `ai` container (from `03_AI_ML`); the backend reaches it at `http://ai:8002`.
+- Call `POST /api/ml/predict-match` with a login token. Football works end to end. Cricket returns a winner only when the model picks one of the two teams, and the score model only knows IPL teams. `GET /api/ml/player-tiers` returns 501 (the K-Means model is not in the repo).
+- If the build stops with "model .pkl files are Git LFS pointers", run `git lfs pull` and rebuild.
+- Verified: all three containers healthy and `predict-match` answered through the backend (football prediction, unknown-team 422, cricket note).

@@ -40,4 +40,5 @@ SQL warehouse (`app/warehouse.py`, SQLite by default, PostgreSQL via `DATABASE_U
 - `GET /api/reports/{id}/download` returns a report as text; with `S3_BUCKET` set, reports are also written to S3 (`reports/<tournament>/<id>.txt`).
 - API docs: `python -m scripts.gen_api_docs ../docs/api_documentation.md` regenerates `docs/api_documentation.md` from the code.
 - PySpark verified on the Cricsheet IPL ball-by-ball file (295,732 rows) and `match_info.csv`; the football job is not yet run on real data.
-- Not verified: Docker build, a real MongoDB server (tests use mongomock), a real LLM key (tested with a fake OpenAI-compatible server), Lambda/S3 on AWS.
+- Real MongoDB: `TEST_MONGO_URI=mongodb://127.0.0.1:27017 pytest` runs the whole suite on a real server (verified on MongoDB 9.0.9, 12 passed).
+- Not verified: Docker build, a real LLM key (tested with a fake OpenAI-compatible server), Lambda/S3 on AWS.

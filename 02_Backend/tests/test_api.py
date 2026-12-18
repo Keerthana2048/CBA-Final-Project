@@ -3,7 +3,9 @@ import os
 
 os.environ["ORGANIZER_INVITE_CODE"] = "test-code"
 os.environ["JWT_SECRET"] = "test-secret-test-secret-test-secret"
-os.environ["MONGO_URI"] = ""
+# Set TEST_MONGO_URI to run the suite against a real MongoDB (a throwaway database is dropped per test).
+os.environ["MONGO_URI"] = os.environ.get("TEST_MONGO_URI", "")
+os.environ["MONGO_DB"] = "sportsphere_pytest"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,9 +17,17 @@ from app.services import overs_to_float, round_robin
 config.ORGANIZER_INVITE_CODE = "test-code"
 
 
+def _fresh_db():
+    if config.MONGO_URI:
+        assert config.MONGO_DB == "sportsphere_pytest"  # never drop anything else
+        from pymongo import MongoClient
+        MongoClient(config.MONGO_URI).drop_database(config.MONGO_DB)
+    db.reset_db()
+
+
 @pytest.fixture()
 def c(tmp_path):
-    db.reset_db()
+    _fresh_db()
     config.DATA_DIR = str(tmp_path)
     config.DATABASE_URL = f"sqlite:///{(tmp_path / 'wh.db').as_posix()}"
     warehouse.reset_engine()
@@ -169,7 +179,7 @@ def test_mongo_pipeline_matches_python_reference(c):
     for sport in ("cricket", "football"):
         org, ply, tid = _setup(c, sport) if sport == "cricket" else (None, None, None)
         if sport == "football":
-            db.reset_db(); c2 = TestClient(app); org, ply, tid = _setup(c2, "football"); c = c2
+            _fresh_db(); c2 = TestClient(app); org, ply, tid = _setup(c2, "football"); c = c2
         ms = c.post(f"/api/tournaments/{tid}/fixtures", headers=org).json()
         for i, m in enumerate(ms[:5]):
             sc = ({"team_a": {"runs": 150 + i * 7, "wickets": 5, "overs": 19.4}, "team_b": {"runs": 160 - i * 9, "wickets": 8, "overs": 20.0}}

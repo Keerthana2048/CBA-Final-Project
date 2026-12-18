@@ -39,7 +39,7 @@ SQL warehouse (`app/warehouse.py`, SQLite by default, PostgreSQL via `DATABASE_U
 - Points table is computed in MongoDB with `$match -> $group -> $sort` pipelines (`services.standings`); a test checks it against a pure-Python reference.
 - `GET /api/reports/{id}/download` returns a report as text; with `S3_BUCKET` set, reports are also written to S3 (`reports/<tournament>/<id>.txt`).
 - API docs: `python -m scripts.gen_api_docs ../docs/api_documentation.md` regenerates `docs/api_documentation.md` from the code.
-- PySpark verified on the Cricsheet IPL ball-by-ball file (295,732 rows) and `match_info.csv`; the football job is not yet run on real data.
+- PySpark verified on the Cricsheet IPL ball-by-ball file (295,732 rows) and `match_info.csv`; the football job also ran on the schochastics games.parquet (1,303,893 rows after dropping rows with missing values; 138 seasons, top-100 team strengths).
 - Real MongoDB: `TEST_MONGO_URI=mongodb://127.0.0.1:27017 pytest` runs the whole suite on a real server (verified on MongoDB 9.0.9, 12 passed).
 - Docker: `docker build` and `docker compose up` verified on Docker 29.10 (backend + mongo healthy, full register -> tournament -> fixtures -> result -> points-table flow, data persisted in Mongo).
 - Not verified: a real LLM key (tested with a fake OpenAI-compatible server), Lambda/S3 on AWS.

@@ -1,0 +1,25 @@
+# Local / EC2 run:  docker compose up --build   (reads secrets from .env)
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo_data:/data/db]
+    # no "ports": the database is only reachable from the compose network
+
+  backend:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      DATA_DIR: /app/data
+      # Host-run AI/ML service (see 03_AI_ML). On Linux/EC2 use the AI container's name instead.
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://host.docker.internal:8002}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: [mongo]
+    ports: ["8000:8000"]
+    volumes: [backend_data:/app/data]
+
+volumes:
+  mongo_data:
+  backend_data:

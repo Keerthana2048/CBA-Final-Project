@@ -1,0 +1,67 @@
+# SportSphere AI - production stack (Student 4). Used on the Azure VM and works locally too.
+#
+#   git lfs pull
+#   copy 02_Backend\.env.example 02_Backend\.env    (set JWT_SECRET, ORGANIZER_INVITE_CODE, LLM_API_KEY)
+#   docker compose -f 04_Cloud_DevOps/docker-compose.yml up -d --build
+#   open http://localhost
+#
+# Only the web tier is published (ports 80/443). MongoDB, the backend and the ML
+# service are reachable only inside this network. On the VM, vm_start.sh writes
+# 02_Backend/.env (secrets from Key Vault) and 04_Cloud_DevOps/.env (SITE_HOSTS).
+name: sportsphere
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.25"]   # keep RAM low on a small VM
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  ai:
+    # Student 3's ML service, built with its own Dockerfile (needs `git lfs pull` first).
+    build:
+      context: ..
+      dockerfile: 03_AI_ML/Dockerfile
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ../02_Backend
+      dockerfile: ../04_Cloud_DevOps/backend.Dockerfile
+      additional_contexts:
+        cloud: .
+    restart: unless-stopped
+    env_file: ../02_Backend/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      DATA_DIR: /app/data
+      AI_SERVICE_URL: http://ai:8002
+    depends_on:
+      mongo: { condition: service_healthy }
+      ai: { condition: service_started }
+    volumes: [backend_data:/app/data]
+
+  web:
+    build:
+      context: ../01_Frontend
+      dockerfile: ../04_Cloud_DevOps/Dockerfile
+      additional_contexts:
+        cloud: .
+    restart: unless-stopped
+    environment:
+      SITE_HOSTS: ${SITE_HOSTS:-:80}
+    ports: ["80:80", "443:443"]
+    depends_on:
+      backend: { condition: service_healthy }
+    volumes: [caddy_data:/data, caddy_config:/config]
+
+volumes:
+  mongo_data:
+  backend_data:
+  caddy_data:      # HTTPS certificates survive restarts
+  caddy_config:

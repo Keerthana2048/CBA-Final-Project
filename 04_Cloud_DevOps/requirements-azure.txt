@@ -1,0 +1,5 @@
+# Extra packages for the backend when it runs on Azure (on top of 02_Backend/requirements.txt)
+azure-identity>=1.17
+azure-storage-blob>=12.20
+azure-monitor-opentelemetry>=1.6
+opentelemetry-instrumentation-httpx

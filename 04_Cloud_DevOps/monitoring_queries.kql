@@ -1,0 +1,47 @@
+// SportSphere AI - Application Insights queries for the demo (CloudWatch Logs Insights equivalent)
+// Azure portal > rg-sportsphere > appi-sportsphere > Logs. Paste one query, set the time range, Run.
+// Charts: click "Chart" under the results, or "Pin to dashboard".
+
+// 1. API traffic per endpoint in the last hour: calls, failures, average and p95 latency
+requests
+| where timestamp > ago(1h)
+| summarize calls = count(), failed = countif(success == false),
+            avg_ms = round(avg(duration), 1), p95_ms = round(percentile(duration, 95), 1) by name
+| order by calls desc
+
+// 2. Requests per minute (time chart)
+requests
+| where timestamp > ago(3h)
+| summarize requests = count() by bin(timestamp, 1m)
+| render timechart
+
+// 3. Failed requests and errors, newest first
+union requests, exceptions
+| where timestamp > ago(24h)
+| where (itemType == "request" and success == false) or itemType == "exception"
+| project timestamp, itemType, name, resultCode, problemId, outerMessage
+| order by timestamp desc
+
+// 4. Calls from the backend to the ML service and the LLM (dependencies)
+dependencies
+| where timestamp > ago(24h)
+| summarize calls = count(), failed = countif(success == false), avg_ms = round(avg(duration), 1) by target, name
+| order by calls desc
+
+// 5. CSV uploads validated by the Azure Function (Event Grid -> validate_csv_upload)
+traces
+| where timestamp > ago(7d) and message startswith "CSV_VALIDATION"
+| extend r = parse_json(substring(message, 15))
+| project timestamp, blob = tostring(r.blob), valid = tobool(r.valid), sport = tostring(r.sport)
+| order by timestamp desc
+
+// 6. Backend storage activity (Azure Blob uploads of raw/processed CSVs and AI reports)
+traces
+| where timestamp > ago(7d) and message has "blob "
+| project timestamp, severityLevel, message
+| order by timestamp desc
+
+// 7. Uptime from the availability test (/health every 5 minutes)
+availabilityResults
+| where timestamp > ago(24h)
+| summarize uptime_pct = round(100.0 * countif(success == true) / count(), 2), checks = count() by location

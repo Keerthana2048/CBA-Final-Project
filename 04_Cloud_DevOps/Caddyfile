@@ -1,0 +1,29 @@
+# SITE_HOSTS comes from docker-compose (04_Cloud_DevOps/.env on the VM), e.g.
+#   SITE_HOSTS=http://sportsphere-ab12.centralindia.cloudapp.azure.com, https://sportsphere-ab12.centralindia.cloudapp.azure.com
+# Listing http:// and https:// separately keeps plain HTTP working even if the
+# certificate is not issued yet. Locally it defaults to :80 (HTTP only).
+{$SITE_HOSTS::80} {
+	encode gzip
+
+	@backend path /api/* /docs /docs/* /openapi.json /redoc /health /health/*
+	handle @backend {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

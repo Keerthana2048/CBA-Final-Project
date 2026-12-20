@@ -59,3 +59,50 @@ docker compose up --build
 - Call `POST /api/ml/predict-match` with a login token. Football works end to end. Cricket returns a winner only when the model picks one of the two teams, and the score model only knows IPL teams. `GET /api/ml/player-tiers` returns 501 (the K-Means model is not in the repo).
 - If the build stops with "model .pkl files are Git LFS pointers", run `git lfs pull` and rebuild.
 - Verified: all three containers healthy and `predict-match` answered through the backend (football prediction, unknown-team 422, cricket note).
+
+
+# SportSphere AI — Frontend (`01_Frontend`)
+
+The React web dashboard for **SportSphere AI**, providing tournament management, live match scoring, AI/ML predictions, analytics visualizations, CSV warehouse ingestion, and a grounded **AI Match Analyst** chat interface for **Cricket** and **Football**.
+
+## Tech Stack
+
+- **Framework:** React 18 + Vite 5
+- **Routing:** React Router v6
+- **Styling:** Tailwind CSS v4 (`@tailwindcss/vite`)
+- **Charts:** Recharts
+- **Icons:** Lucide React
+
+## Pages & Features
+
+| Route | Component | Description |
+| :--- | :--- | :--- |
+| `/` | `Home.jsx` | JWT Sign In / Register (supports optional Organizer Invite Code), create Cricket & Football tournaments, add/approve teams, and generate round-robin fixtures. |
+| `/cricket` | `Cricket.jsx` | Cricket AI match predictor (winner + expected first-innings runs) and live scorecard updates (`runs`, `wickets`, `overs` — e.g. `19.3`). |
+| `/football` | `Football.jsx` | Football AI match predictor (result + expected total goals) and match score updates (`team_a_goals`, `team_b_goals`). |
+| `/analytics` | `Analytics.jsx` | Live Points Table, Team Win Rates (%) bar chart, organizer CSV dataset upload, and SQL Warehouse summary viewer. |
+| `/chat` | `ChatBox.jsx` | Grounded AI Match Analyst chat tied to live tournament data, plus a Generated Reports panel with download links. |
+
+## Project Structure
+
+```text
+01_Frontend/
+├── index.html
+├── package.json
+├── vite.config.js          # Proxies /api requests to http://localhost:8000
+└── src/
+    ├── main.jsx
+    ├── index.css           # Tailwind CSS + stadium gradient & glassmorphism styles
+    ├── App.jsx             # Auth session handling & route definitions
+    ├── api.js              # Centralized fetch wrapper (JWT Bearer token + FormData support)
+    ├── Navbar.jsx          # Navigation bar with active tab indicators & logout
+    ├── Home.jsx            # Auth & Tournament Dashboard
+    ├── Cricket.jsx         # Cricket Hub & AI Predictor
+    ├── Football.jsx        # Football Hub & AI Predictor
+    ├── Analytics.jsx       # Standings, charts & CSV warehouse upload
+    └── ChatBox.jsx         # Grounded AI Analyst chat & reports
+
+Setup & Run Locally
+cd 01_Frontend
+npm install
+npm run dev

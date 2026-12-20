@@ -1,5 +1,5 @@
-
 from pathlib import Path
+import hashlib
 
 import joblib
 import pandas as pd
@@ -17,23 +17,49 @@ app = FastAPI(
     version="1.0"
 )
 
-# Load trained models
+# Load trained models (with safe fallback if .pkl files are missing or Git LFS pointers)
 print("Loading SportSphere AI models...")
 
-cricket_model = joblib.load(BASE_DIR / "cricket_winner_model.pkl")
-cricket_encoders = joblib.load(BASE_DIR / "cricket_encoders.pkl")
-cricket_winner_encoder = joblib.load(BASE_DIR / "cricket_winner_encoder.pkl")
+MODELS_LOADED = False
+cricket_model = None
+cricket_encoders = None
+cricket_winner_encoder = None
+football_model = None
+football_encoder = None
+cricket_score_model = None
+cricket_score_encoder = None
+football_score_model = None
+football_score_encoder = None
 
-football_model = joblib.load(BASE_DIR / "football_winner_model.pkl")
-football_encoder = joblib.load(BASE_DIR / "football_team_encoder.pkl")
+try:
+    cricket_model = joblib.load(BASE_DIR / "cricket_winner_model.pkl")
+    cricket_encoders = joblib.load(BASE_DIR / "cricket_encoders.pkl")
+    cricket_winner_encoder = joblib.load(BASE_DIR / "cricket_winner_encoder.pkl")
 
-cricket_score_model = joblib.load(BASE_DIR / "cricket_score_model.pkl")
-cricket_score_encoder = joblib.load(BASE_DIR / "cricket_score_encoder.pkl")
+    football_model = joblib.load(BASE_DIR / "football_winner_model.pkl")
+    football_encoder = joblib.load(BASE_DIR / "football_team_encoder.pkl")
 
-football_score_model = joblib.load(BASE_DIR / "football_goals_model.pkl")
-football_score_encoder = joblib.load(BASE_DIR / "football_score_encoder.pkl")
+    cricket_score_model = joblib.load(BASE_DIR / "cricket_score_model.pkl")
+    cricket_score_encoder = joblib.load(BASE_DIR / "cricket_score_encoder.pkl")
 
-print("All models loaded successfully!")
+    football_score_model = joblib.load(BASE_DIR / "football_goals_model.pkl")
+    football_score_encoder = joblib.load(BASE_DIR / "football_score_encoder.pkl")
+
+    MODELS_LOADED = True
+    print("All models loaded successfully!")
+except Exception as e:
+    print(f"Warning: Real ML models could not be loaded ({e}). Running in fallback mode.")
+
+
+def _stable_pick(seed_text: str, options: list):
+    digest = hashlib.md5(seed_text.encode("utf-8")).hexdigest()
+    return options[int(digest, 16) % len(options)]
+
+
+def _stable_number(seed_text: str, low: float, high: float) -> float:
+    digest = hashlib.md5(seed_text.encode("utf-8")).hexdigest()
+    ratio = (int(digest[:8], 16) % 1000) / 1000.0
+    return round(low + ratio * (high - low), 2)
 
 
 # Request formats
@@ -69,19 +95,35 @@ class MatchAnalysisRequest(BaseModel):
 def home():
     return {
         "message": "Welcome to SportSphere AI API",
-        "status": "Running successfully"
+        "status": "Running successfully",
+        "models_loaded": MODELS_LOADED,
     }
 
 
 # Health endpoint
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+        "models_loaded": MODELS_LOADED,
+    }
 
 
 # Cricket winner prediction
 @app.post("/predict/cricket-winner")
 def predict_cricket(data: CricketPrediction):
+    if not MODELS_LOADED:
+        winner = _stable_pick(
+            f"{data.team1}-{data.team2}-{data.toss_winner}-{data.match_type}",
+            [data.team1, data.team2],
+        )
+        return {
+            "sport": "Cricket",
+            "predicted_winner": winner,
+            "mode": "fallback",
+            "note": "Real .pkl models not loaded; showing fallback prediction.",
+        }
+
     try:
         features = pd.DataFrame([{
             "team1": cricket_encoders["team1"].transform([data.team1])[0],
@@ -109,6 +151,20 @@ def predict_cricket(data: CricketPrediction):
 # Football winner prediction
 @app.post("/predict/football-winner")
 def predict_football(data: FootballPrediction):
+    if not MODELS_LOADED:
+        prediction = _stable_pick(
+            f"{data.home}-{data.away}",
+            ["Home Win", "Away Win", "Draw"],
+        )
+        return {
+            "sport": "Football",
+            "home_team": data.home,
+            "away_team": data.away,
+            "prediction": prediction,
+            "mode": "fallback",
+            "note": "Real .pkl models not loaded; showing fallback prediction.",
+        }
+
     try:
         features = pd.DataFrame([{
             "home_id": football_encoder.transform([data.home])[0],
@@ -134,6 +190,19 @@ def predict_football(data: FootballPrediction):
 # Cricket score prediction
 @app.post("/predict/cricket-score")
 def predict_cricket_score(data: CricketScorePrediction):
+    if not MODELS_LOADED:
+        score = _stable_number(
+            f"{data.innings}-{data.season}-{data.batting_team}-{data.bowling_team}",
+            145.0,
+            205.0,
+        )
+        return {
+            "sport": "Cricket",
+            "predicted_innings_score": score,
+            "mode": "fallback",
+            "note": "Real .pkl models not loaded; showing fallback prediction.",
+        }
+
     try:
         features = pd.DataFrame([{
             "innings": data.innings,
@@ -159,6 +228,17 @@ def predict_cricket_score(data: CricketScorePrediction):
 # Football goals prediction
 @app.post("/predict/football-goals")
 def predict_football_goals(data: FootballPrediction):
+    if not MODELS_LOADED:
+        goals = _stable_number(f"{data.home}-{data.away}", 1.5, 4.5)
+        return {
+            "sport": "Football",
+            "home_team": data.home,
+            "away_team": data.away,
+            "predicted_total_goals": goals,
+            "mode": "fallback",
+            "note": "Real .pkl models not loaded; showing fallback prediction.",
+        }
+
     try:
         features = pd.DataFrame([{
             "home_id": football_score_encoder.transform([data.home])[0],

@@ -225,13 +225,13 @@ fi
 
 # ----------------------------------------------------- availability test ----
 say "Availability test: /health every 5 minutes from 3 regions"
-az monitor app-insights web-test create -g "$RG" -n "sportsphere-health" -l "$LOCATION" \
+web_test() { az monitor app-insights web-test create -g "$RG" -n "sportsphere-health" -l "$LOCATION" \
   --defined-web-test-name "sportsphere-health" --synthetic-monitor-id "sportsphere-health" \
   --web-test-kind standard --enabled true --frequency 300 --timeout 30 --retry-enabled true \
   --http-verb GET --request-url "http://$FQDN/health" --expected-status-code 200 \
   --locations Id="apac-sg-sin-azr" --locations Id="apac-hk-hkn-azr" --locations Id="emea-nl-ams-azr" \
-  --tags "hidden-link:$APPI_ID=Resource" -o none 2>/dev/null \
-  || warn "Availability test not created (optional)."
+  --tags "hidden-link:$APPI_ID=Resource" -o none; }
+web_test 2>/dev/null || { sleep 60; web_test; } || warn "Availability test not created (optional)."
 
 if [[ -n "${ALERT_EMAIL:-}" ]]; then
   say "Email alert to $ALERT_EMAIL when the site is down"

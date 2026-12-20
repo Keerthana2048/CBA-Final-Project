@@ -119,24 +119,33 @@ the Function, Key Vault and Application Insights stay within free tiers for a de
    managed identities; NSG shows only 80/443/22 open. `http://<link>/health/cloud` shows which Azure
    integrations are on (no secrets).
 
-## 7. Verification status
+## 7. Live deployment and verification
 
-Verified (run on 2026-12-20):
-- Whole project from `main` run locally: backend tests 12/12, ML service with the real models,
-  frontend built and served against the API, full organizer flow by `smoke_test.py` (all steps pass).
-- Backend through `azure_integration.cloud_entry` against **Azurite** (local Azure Storage emulator):
-  CSV upload wrote `raw/` and `processed/` blobs, AI match report wrote `reports/…txt`; App Insights
-  start-up and instrumentation with a test connection string; the API keeps working when telemetry export fails.
-- Azure Function: unit tests + end-to-end test on Azurite (good CSV tagged `passed`, bad header tagged
-  `failed`); function indexing shows `validate_csv_upload` with an Event Grid trigger.
-- Docker build contexts (what each image receives), compose file validation, generated cloud-init YAML,
-  `vm_start.sh` dry run (Key Vault reads, `.env` files, missing-secret handling), shellcheck on all scripts.
+**Live link:** https://sportsphere-62a086.centralindia.cloudapp.azure.com (API docs at `/docs`)
+Azure for Students subscription, region Central India, resource group `rg-sportsphere`:
 
-Not verified yet (will be on the first real deploy / first CI run):
-- The full Docker image builds (the build machine used could not pull base images; CI builds them on every push).
-- The Caddyfile under a real Caddy binary, including the HTTPS certificate for the `cloudapp.azure.com` name.
-- The Azure resources themselves (`deploy_azure.sh` has not been run against a subscription yet).
-- A real LLM key.
+| Resource | Name |
+|---|---|
+| Virtual machine (Standard_B2s, Ubuntu 24.04) | `vm-sportsphere` |
+| Storage account / container | `stsportsphere62a086` / `sportsphere` |
+| Key Vault | `kv-sportsphere-62a086` |
+| Function App (Flex Consumption) + Event Grid subscription | `func-sportsphere-62a086` / `csv-uploads` |
+| Application Insights + Log Analytics | `appi-sportsphere` / `law-sportsphere` |
+| Availability test | `sportsphere-health` |
+
+Verified on 2026-12-20 against the live deployment:
+- `smoke_test.py` on the live link: all 9 steps pass (register organizer, tournament, teams, fixtures,
+  result, points table, ML prediction, AI chat, CSV upload).
+- HTTPS certificate issued automatically by Caddy and valid.
+- `/health/cloud`: Blob Storage and Application Insights active.
+- The uploaded CSV landed in `raw/` and `processed/` in Blob Storage through the VM's managed identity,
+  and the Azure Function tagged it `validation=passed`, `sport=football` within seconds (Event Grid trigger).
+- All 4 containers healthy; ML service reports `models_loaded: true` (real models, not fallback).
+- GitHub Actions CI green: backend tests, Function tests on Azurite, frontend build, Docker builds of `web` and `backend`.
+
+Still to do: add the LLM key (until then AI chat and reports return a data-only summary). Put a
+Google AI Studio (Gemini) key into Key Vault → Secrets → `llm-api-key` (the base URL and model are already
+set for Gemini), then run `bash 04_Cloud_DevOps/azure_ops.sh redeploy`.
 
 ## 8. Troubleshooting
 

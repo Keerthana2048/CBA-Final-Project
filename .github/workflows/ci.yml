@@ -1,0 +1,55 @@
+# CI for SportSphere AI (added by Student 4). Runs on every push and pull request.
+# Does not deploy; deployment is 04_Cloud_DevOps/deploy_azure.sh / azure_ops.sh redeploy.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: 02_Backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: 02_Backend/requirements.txt }
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  cloud-tests:
+    runs-on: ubuntu-latest
+    services:
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite
+        ports: ["10000:10000"]   # default command listens on 0.0.0.0
+    env:
+      AzureWebJobsStorage: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r 04_Cloud_DevOps/function_app/requirements.txt pytest
+      - name: Azure Function tests (validation logic + Azurite storage test)
+        working-directory: 04_Cloud_DevOps
+        run: python -m pytest -q tests -rs
+      - name: Lint deployment scripts
+        run: shellcheck -S warning -e SC1090 04_Cloud_DevOps/*.sh
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - working-directory: 01_Frontend
+        run: npm ci --no-audit --no-fund && npm run build
+
+  docker-build:
+    # Builds the production images (web + backend) exactly as the Azure VM does.
+    # The ML image is skipped here: it needs the 420 MB Git LFS model files.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp 02_Backend/.env.example 02_Backend/.env
+      - run: docker compose -f 04_Cloud_DevOps/docker-compose.yml build backend web
